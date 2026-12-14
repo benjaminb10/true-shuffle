@@ -195,7 +195,7 @@ struct UpcomingView: View {
                     Label("Play True Shuffle", systemImage: "play.fill")
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.91, green: 0.22, blue: 0.42))
+                .tint(Color(red: 0.11, green: 0.73, blue: 0.33))
                 .disabled(engine.busy)
             }
             .padding(16)
