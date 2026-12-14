@@ -1,0 +1,7 @@
+build/
+DerivedData/
+*.xcodeproj/
+TrueShuffle/Info.plist
+Config/Local.xcconfig
+CLAUDE.md
+.DS_Store

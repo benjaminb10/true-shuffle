@@ -1,0 +1,10 @@
+// Copy this file to Config/Local.xcconfig and fill it in. Local.xcconfig is git-ignored.
+
+SPOTIFY_CLIENT_ID = your_spotify_client_id
+
+// Optional: a bundle identifier you own.
+// TS_BUNDLE_ID = com.yourname.TrueShuffle
+
+// Optional: sign with your Apple developer certificate (keeps Keychain access stable across rebuilds).
+// DEVELOPMENT_TEAM = ABCDE12345
+// CODE_SIGN_IDENTITY = Apple Development

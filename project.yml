@@ -1,0 +1,36 @@
+name: TrueShuffle
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    macOS: "14.0"
+targets:
+  TrueShuffle:
+    type: application
+    platform: macOS
+    configFiles:
+      Debug: Config/App.xcconfig
+      Release: Config/App.xcconfig
+    sources:
+      - TrueShuffle/Sources
+      - TrueShuffle/Resources
+    info:
+      path: TrueShuffle/Info.plist
+      properties:
+        CFBundleDisplayName: True Shuffle
+        CFBundleName: True Shuffle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.music
+        NSHumanReadableCopyright: "MIT License"
+        SpotifyClientID: $(SPOTIFY_CLIENT_ID)
+    settings:
+      base:
+        PRODUCT_NAME: True Shuffle
+        SWIFT_VERSION: "5.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        COMBINE_HIDPI_IMAGES: YES

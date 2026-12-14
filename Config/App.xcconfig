@@ -1,0 +1,17 @@
+// Shared build settings. Put your own values in Config/Local.xcconfig (git-ignored),
+// starting from Config/Local.example.xcconfig.
+
+// Spotify app Client ID (https://developer.spotify.com/dashboard). Required.
+SPOTIFY_CLIENT_ID =
+
+// Bundle identifier. Change it to something you own.
+TS_BUNDLE_ID = com.example.TrueShuffle
+
+// Ad-hoc signing by default, so anyone can build without an Apple developer account.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(TS_BUNDLE_ID)
