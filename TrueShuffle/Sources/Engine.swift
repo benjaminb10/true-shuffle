@@ -6,7 +6,9 @@ import AppKit
 final class Engine: ObservableObject {
     static let playlistName = "True Shuffle"
     static let playlistDescription = "Kept up to date by the True Shuffle app: your Liked Songs drawn at random, without repeats. Turn Spotify shuffle off and play it in order."
-    static let window = 100
+    static let window = 200
+    /// Songs already heard kept at the top of the playlist before a cleanup (only done when nothing plays from it).
+    static let historyKept = 20
 
     @Published private(set) var state: BagState = Store.load()
     @Published private(set) var connected: Bool
@@ -18,6 +20,8 @@ final class Engine: ObservableObject {
     let auth = SpotifyAuth()
     lazy var api = SpotifyAPI(auth: auth)
     private var currentURI: String?
+    private var contextURI: String?
+    private var isPlaying = false
     private var tail: Task<Void, Never>?
     private var tickCount = 0
 
@@ -92,6 +96,8 @@ final class Engine: ObservableObject {
         guard connected else { return }
         tickCount += 1
         let n = tickCount
+        // Nothing playing: check every 2 min instead of every 30 s (fewer requests, fewer rate limits).
+        if !isPlaying && n % 4 != 0 { return }
         await serial {
             var changed = try await self.pollPlayback()
             if n % 4 == 0 { changed = try await self.syncRecent() || changed }
@@ -107,7 +113,7 @@ final class Engine: ObservableObject {
             defer { self.busy = false }
             _ = try await self.pollPlayback()
             if self.state.library.isEmpty { try await self.syncLibrary(forceFull: false) }
-            try await self.syncPlaylist()
+            try await self.syncPlaylist(cleanHistory: true)
             guard let pid = self.state.playlistID else { return }
             let device = try await self.pickDevice()
             try? await self.api.setShuffle(false, deviceID: device)
@@ -142,7 +148,7 @@ final class Engine: ObservableObject {
             defer { self.busy = false }
             self.state.startNewCycle()
             Log.write("New shuffle requested (round \(self.state.cycle))")
-            try await self.syncPlaylist(forceReplace: true)
+            try await self.syncPlaylist(cleanHistory: true)
         }
     }
 
@@ -256,11 +262,15 @@ final class Engine: ObservableObject {
         guard let pb, let item = pb.item, item.type == nil || item.type == "track" else {
             nowPlaying = nil
             currentURI = nil
+            contextURI = nil
+            isPlaying = false
             return false
         }
         let label = [item.name ?? "", item.artistLine].filter { !$0.isEmpty }.joined(separator: " · ")
         nowPlaying = (pb.is_playing == true ? "" : "Paused: ") + label
         currentURI = item.uri
+        contextURI = pb.context?.uri
+        isPlaying = pb.is_playing == true
         // Played = playing, or paused after more than 5 s of listening.
         let started = pb.is_playing == true || (pb.progress_ms ?? 0) > 5_000
         if started, let uri = libraryURI(for: item), state.markPlayed(uri) {
@@ -293,34 +303,41 @@ final class Engine: ObservableObject {
         return p.id
     }
 
-    /// Keeps the next ~100 songs of the bag in the playlist, in bag order:
-    /// removes played songs, tops up from the bag, and reorders when the order changed.
-    /// The current song stays first so playback is not interrupted.
-    private func syncPlaylist(forceReplace: Bool = false) async throws {
+    /// Keeps the next songs of the bag at the end of the playlist, in bag order, by appending only.
+    /// The playlist is never rewritten while it plays: rewriting it made Spotify drop out of the
+    /// playlist and fall back to its own autoplay. Songs already heard stay at the top (behind the
+    /// current song) and are cleaned up only when nothing is playing from the playlist.
+    private func syncPlaylist(cleanHistory: Bool = false) async throws {
         guard !state.order.isEmpty else { return }
         let id = try await ensurePlaylist()
         let desired = Array(state.order.prefix(Self.window))
-        let desiredSet = Set(desired)
         let current = try await api.playlistURIs(id)
-        var target = desired
-        if let cur = currentURI, current.contains(cur), !desiredSet.contains(cur) {
-            target = [cur] + desired.prefix(Self.window - 1)
+        let inBag = Set(state.order)
+        let upcoming = current.filter { inBag.contains($0) }
+        let history = current.filter { !inBag.contains($0) }
+
+        // Upcoming songs already in the right order stay; the rest is removed and appended again.
+        var k = 0
+        while k < upcoming.count && k < desired.count && upcoming[k] == desired[k] { k += 1 }
+        let toAdd = Array(desired.dropFirst(k))
+        var toRemove = Set(upcoming.dropFirst(k))
+
+        // New round: a song coming back may still sit in the history (removing by URI removes every copy).
+        let historySet = Set(history)
+        toRemove.formUnion(toAdd.filter { historySet.contains($0) })
+
+        // History cleanup: never under the song being played from this playlist.
+        let playingHere = isPlaying && contextURI == "spotify:playlist:\(id)"
+        if cleanHistory || !playingHere {
+            let keep = cleanHistory ? 0 : Self.historyKept
+            if history.count > keep { toRemove.formUnion(history.dropLast(keep)) }
         }
-        if current == target { return }
-        let targetSet = Set(target)
-        let toRemove = Array(Set(current).subtracting(targetSet))
-        let afterRemoval = current.filter { targetSet.contains($0) }
-        let canAppend = !forceReplace && !afterRemoval.isEmpty && afterRemoval.count >= target.count / 2
-            && Array(target.prefix(afterRemoval.count)) == afterRemoval
-        if canAppend {
-            let toAdd = Array(target.dropFirst(afterRemoval.count))
-            if !toRemove.isEmpty { try await api.removeFromPlaylist(id, uris: toRemove) }
-            if !toAdd.isEmpty { try await api.addToPlaylist(id, uris: toAdd) }
-            Log.write("Playlist : -\(toRemove.count) +\(toAdd.count)")
-        } else {
-            try await api.replacePlaylist(id, uris: target)
-            Log.write("Playlist rewritten in bag order: \(target.count) songs")
-        }
+        if let cur = currentURI, !toAdd.contains(cur) { toRemove.remove(cur) }
+
+        if toRemove.isEmpty && toAdd.isEmpty { return }
+        if !toRemove.isEmpty { try await api.removeFromPlaylist(id, uris: Array(toRemove)) }
+        if !toAdd.isEmpty { try await api.addToPlaylist(id, uris: toAdd) }
+        Log.write("Playlist: -\(toRemove.count) +\(toAdd.count) (\(history.count) already heard at the top)")
     }
 
     // MARK: Up Next
